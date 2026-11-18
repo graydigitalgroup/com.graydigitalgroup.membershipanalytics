@@ -92,8 +92,7 @@ class MembershipCategorySummary extends Generic\SqlView {
     return "FROM civicrm_view_membership_reconciliation_net recon
       LEFT JOIN civicrm_view_membership_renewal ren
         ON ren.fiscal_year = recon.fiscal_year
-       AND ren.membership_type_id = recon.membership_type_id
-      WHERE MONTH(recon.fiscal_year_end) = 10";
+       AND ren.membership_type_id = recon.membership_type_id";
   }
 
 }
