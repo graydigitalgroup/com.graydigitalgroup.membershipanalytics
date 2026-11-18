@@ -62,6 +62,7 @@ class MembershipAsOf extends Generic\SqlView {
     return [
       ['select' => 'lagged.id', 'name' => 'id', 'data_type' => 'Integer'],
       ['select' => 'lagged.membership_id', 'name' => 'membership_id', 'data_type' => 'Integer', 'title' => ts('Membership ID')],
+      ['select' => 'lagged.contact_id', 'name' => 'contact_id', 'data_type' => 'Integer', 'title' => ts('Contact ID')],
       ['select' => 'lagged.membership_type_id', 'name' => 'membership_type_id', 'original_field' => 'MembershipSnapshot.membership_type_id'],
       // The interval this event's state is in effect: [valid_from, valid_to). The latest event is
       // open-ended, represented as a far-future valid_to so a plain "valid_to > D" test still matches.
@@ -85,7 +86,7 @@ class MembershipAsOf extends Generic\SqlView {
         SELECT DISTINCT status_id FROM civicrm_membership_snapshot WHERE counts_as_member = 1
       ),
       lagged AS (
-        SELECT e.id, e.membership_id, e.membership_type_id, e.to_status_id AS status_id,
+        SELECT e.id, e.membership_id, e.contact_id, e.membership_type_id, e.to_status_id AS status_id,
                e.effective_date,
                LEAD(e.effective_date) OVER (PARTITION BY e.membership_id ORDER BY e.effective_date, e.id) AS next_eff
         FROM civicrm_membership_event e
