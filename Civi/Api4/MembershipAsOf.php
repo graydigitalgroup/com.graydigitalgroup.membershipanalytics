@@ -62,7 +62,9 @@ class MembershipAsOf extends Generic\SqlView {
     return [
       ['select' => 'lagged.id', 'name' => 'id', 'data_type' => 'Integer'],
       ['select' => 'lagged.membership_id', 'name' => 'membership_id', 'data_type' => 'Integer', 'title' => ts('Membership ID')],
-      ['select' => 'lagged.contact_id', 'name' => 'contact_id', 'data_type' => 'Integer', 'title' => ts('Contact ID')],
+      // fk to Contact so a report can slice a point-in-time count by a contact dimension (e.g. gender)
+      // with an implicit join, without the snapshot's monthly grain.
+      ['select' => 'lagged.contact_id', 'name' => 'contact_id', 'data_type' => 'Integer', 'title' => ts('Contact ID'), 'fk_entity' => 'Contact'],
       ['select' => 'lagged.membership_type_id', 'name' => 'membership_type_id', 'original_field' => 'MembershipSnapshot.membership_type_id'],
       // The interval this event's state is in effect: [valid_from, valid_to). The latest event is
       // open-ended, represented as a far-future valid_to so a plain "valid_to > D" test still matches.
