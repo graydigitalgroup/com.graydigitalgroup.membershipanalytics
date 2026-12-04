@@ -69,22 +69,24 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     $from = $this->fromDate ?: $this->earliestLogDate();
     $to = date('Y-m-d H:i:s', strtotime($this->toDate) ?: time());
 
-    $sourceId = $this->optionValues('membershipanalytics_source')['log_backfill'] ?? NULL;
+    $sources = $this->optionValues('membershipanalytics_source');
+    $sourceId = $sources['log_backfill'] ?? NULL;
     if (!$sourceId) {
       // Fail fast rather than writing events with source 0: on a fresh install the backfill must not run
       // until the membershipanalytics_source option values have synced. Flush caches after enabling the
       // extension, then retry.
       throw new \CRM_Core_Exception('Membership event source "log_backfill" is not configured yet; flush caches after enabling the extension, then retry the backfill.');
     }
-    // A backfill always regenerates this source's events from the full membership log, so clear the prior
-    // backfill events first; otherwise a re-run appends a duplicate set. Also clear any legacy orphans
-    // written with source 0/NULL before the source option values resolved. Unconditional (not gated on
-    // $replace) so a re-run is always safe; a range-bounded delete would miss joined events dated before
-    // the range (they use the membership's join_date). Live hook/order_complete/activity sources are left
-    // untouched.
+    // A backfill regenerates the full event history from the membership log, so clear the prior backfill
+    // events first; otherwise a re-run appends a duplicate set. Also clear live-hook events: they are
+    // derived from the same log rows with the same classifier, so re-deriving them here supersedes them
+    // (leaving them would double every transition the hook captured). And clear any legacy orphans written
+    // with source 0/NULL before the source option values resolved. Unconditional (not gated on $replace)
+    // so a re-run is always safe; a range-bounded delete would miss joined events dated before the range
+    // (they use the membership's first log row). order_complete/activity sources are left untouched.
+    $clear = array_filter([$sourceId, $sources['hook'] ?? NULL]);
     \CRM_Core_DAO::executeQuery(
-      'DELETE FROM civicrm_membership_event WHERE source = %1 OR source = 0 OR source IS NULL',
-      [1 => [$sourceId, 'Integer']]
+      'DELETE FROM civicrm_membership_event WHERE source IN (' . implode(',', array_map('intval', $clear)) . ') OR source = 0 OR source IS NULL'
     );
 
     $classification = Config::getStatusClassification();
@@ -92,13 +94,16 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     $fys = Config::fiscalYearStart();
     $fStartM = $fys['M'];
     $fStartD = $fys['d'];
-    $counting = ['new' => 1, 'current' => 1, 'grace' => 1];
 
+    // Join through to the contact and take c.id (not m.contact_id) so a membership whose contact has
+    // been hard-deleted yields a NULL contact_id rather than a dangling one — the event's contact_id FK
+    // is nullable for exactly this reason, and a dangling value would abort the whole insert.
     $dao = \CRM_Core_DAO::executeQuery(
-      'SELECT ml.membership_id AS mid, m.contact_id AS cid, ml.status_id AS sid,
+      'SELECT ml.membership_id AS mid, c.id AS cid, ml.status_id AS sid,
               ml.membership_type_id AS tid, ml.modified_date AS md
        FROM civicrm_membership_log ml
        LEFT JOIN civicrm_membership m ON m.id = ml.membership_id
+       LEFT JOIN civicrm_contact c ON c.id = m.contact_id
        WHERE ml.modified_date >= %1 AND ml.modified_date <= %2
        ORDER BY ml.membership_id, ml.modified_date, ml.id',
       [1 => [$from, 'String'], 2 => [$to, 'String']]
@@ -118,44 +123,26 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
       $tid = (int) $dao->tid;
       $md = $dao->md;
 
-      // Each event: [eventType, fromStatus, toStatus, fromType, toType, effectiveDate]
+      // One event per meaningful change, classified by the shared rule so a backfilled event and a
+      // live-captured one (hook_civicrm_post) are identical. A membership's first log row dates the
+      // entry at that row, NOT the join_date: the snapshot is built from the log, so a membership
+      // first appears (and first counts) at its first log row and the entry event has to land in the
+      // same period or the reconciliation identity breaks. join_date disagrees in two ways that caused
+      // exactly that — it is reset to the conversion date when a Medical Student membership becomes
+      // Junior (a second, later "join" for an already-counted member), and it predates the log for
+      // members who joined before logging began.
+      $isFirst = ($mid !== $prevMid);
+      $classified = \CRM_Membershipanalytics_BAO_MembershipEvent::classifyTransition(
+        $isFirst ? NULL : $prevSid,
+        $isFirst ? NULL : $prevTid,
+        $sid,
+        $tid,
+        $classification
+      );
       $events = [];
-      if ($mid !== $prevMid) {
-        // Date the entry at the first log row, NOT the membership's join_date. The snapshot is
-        // built from the log, so a membership first appears (and first counts) at its first log
-        // row; the entry event has to land in the same period or the reconciliation identity
-        // breaks. join_date disagrees in two ways that caused exactly that: it is reset to the
-        // conversion date when a Medical Student membership is converted to Junior (emitting a
-        // second, later "join" for an already-counted member), and it predates the log for
-        // members who joined before logging began.
-        $events[] = ['joined', NULL, $sid, NULL, $tid, $md];
-      }
-      else {
-        $typeChanged = ($prevTid !== $tid);
-        $statusChanged = ($prevSid !== $sid);
-        if ($typeChanged) {
-          $events[] = ['type_change', $prevSid, $sid, $prevTid, $tid, $md];
-        }
-        elseif ($statusChanged) {
-          $prevBucket = $classification[$prevSid] ?? 'lapsed';
-          $newBucket = $classification[$sid] ?? 'lapsed';
-          if ($newBucket === 'dropped') {
-            $et = 'dropped';
-          }
-          elseif ($newBucket === 'archived') {
-            $et = 'archived';
-          }
-          elseif (isset($counting[$newBucket]) && $prevBucket === 'archived') {
-            $et = 'reinstated';
-          }
-          elseif (isset($counting[$newBucket]) && in_array($prevBucket, ['dropped', 'lapsed', 'cancelled'], TRUE)) {
-            $et = 'reactivated';
-          }
-          else {
-            $et = 'status_change';
-          }
-          $events[] = [$et, $prevSid, $sid, NULL, NULL, $md];
-        }
+      if ($classified !== NULL) {
+        [$etName0, $fromS0, $toS0, $fromT0, $toT0] = $classified;
+        $events[] = [$etName0, $fromS0, $toS0, $fromT0, $toT0, $md];
       }
 
       foreach ($events as [$etName, $fromS, $toS, $fromT, $toT, $effDate]) {

@@ -17,6 +17,29 @@ function membershipanalytics_civicrm_config(\CRM_Core_Config $config): void {
 }
 
 /**
+ * Implements hook_civicrm_post().
+ *
+ * Captures each membership status/type change as a MembershipEvent the moment it happens,
+ * so point-in-time reports stay current without waiting for the periodic backfill. Core
+ * writes the membership log row before this hook fires, so the newest log row reflects the
+ * change. Failures are logged, never thrown, so analytics capture can't block a membership
+ * save.
+ *
+ * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_post/
+ */
+function membershipanalytics_civicrm_post($op, $objectName, $objectId, &$objectRef): void {
+  if ($objectName !== 'Membership' || !in_array($op, ['create', 'edit'], TRUE)) {
+    return;
+  }
+  try {
+    CRM_Membershipanalytics_BAO_MembershipEvent::recordLiveEvent((int) $objectId);
+  }
+  catch (\Throwable $e) {
+    \Civi::log()->error('membershipanalytics: live event capture failed for membership ' . $objectId . ': ' . $e->getMessage());
+  }
+}
+
+/**
  * Implements hook_civicrm_install().
  *
  * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_install
