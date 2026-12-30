@@ -67,6 +67,10 @@ class Refresh extends \Civi\Api4\Generic\AbstractAction {
     // reports read a small pre-computed table instead of windowing the whole snapshot per page view.
     $out['year_end_flow'] = \Civi\Api4\MembershipYearEndFlow::rebuild(FALSE)->execute()->first();
 
+    // Rebuild the materialized per-period rollup, so the trend / year-over-year / month-over-month
+    // reports self-join a few thousand indexed rows instead of re-aggregating the snapshot per query.
+    $out['rollup'] = \Civi\Api4\MembershipRollup::rebuild(FALSE)->execute()->first();
+
     $result[] = $out;
   }
 
