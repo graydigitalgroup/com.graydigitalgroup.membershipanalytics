@@ -60,8 +60,8 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
     }
     // Same status and type. A term extension while remaining a counting member is a renewal: the
     // membership paid forward for another term (end_date advanced). Only counts for a counting status
-    // so an end_date shift on a lapsed/pending row is not mistaken for one. No-end types (Honorary,
-    // Emeritus) have a NULL end_date and so never renew — they "continue", which is a year-end stock
+    // so an end_date shift on a lapsed/pending row is not mistaken for one. Types with no fixed term
+    // (a NULL end_date) never renew — they "continue", which is a year-end stock
     // state, not a log transition, and is derived elsewhere rather than captured here.
     $prevEnd = self::normalizeEndDate($prevEndDate);
     $newEnd = self::normalizeEndDate($newEndDate);

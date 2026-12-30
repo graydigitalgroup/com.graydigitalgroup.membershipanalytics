@@ -24,8 +24,8 @@ use CRM_Membershipanalytics_Config as Config;
  * at report time from the from/to status counting boundary, so it stays correct when the
  * counting-status configuration changes.
  *
- * Go-forward, reinstated/reactivated come from OrderCompletedSubscriber (CNS layer)
- * with the payment linked; this backfill approximates them from the log transition.
+ * Go-forward, reinstated/reactivated are captured live by a site-level subscriber on completed
+ * orders with the payment linked; this backfill approximates them from the log transition.
  *
  * Safe to re-run: bounded by fromDate/toDate; with $replace it clears the range first.
  */
@@ -130,8 +130,8 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
       // entry at that row, NOT the join_date: the snapshot is built from the log, so a membership
       // first appears (and first counts) at its first log row and the entry event has to land in the
       // same period or the reconciliation identity breaks. join_date disagrees in two ways that caused
-      // exactly that — it is reset to the conversion date when a Medical Student membership becomes
-      // Junior (a second, later "join" for an already-counted member), and it predates the log for
+      // exactly that — it is reset to the conversion date when a membership converts from one type to
+      // another (a second, later "join" for an already-counted member), and it predates the log for
       // members who joined before logging began.
       $isFirst = ($mid !== $prevMid);
       $classified = \CRM_Membershipanalytics_BAO_MembershipEvent::classifyTransition(

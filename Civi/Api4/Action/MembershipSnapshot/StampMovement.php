@@ -13,8 +13,8 @@ use CRM_Membershipanalytics_Config as Config;
  *                 a transfer into the category: all "added" this year)
  *   - renewed   — counted at both year-ends and the term advanced (end_date later), for a renewable
  *                 type (Config::renewableTypeIds; NULL means every type is renewable)
- *   - continued — counted at both year-ends with the term unchanged (e.g. a no-end Honorary/Emeritus
- *                 member, or any renewable member carried on an existing multi-year term)
+ *   - continued — counted at both year-ends with the term unchanged (e.g. a member of a no-end type,
+ *                 or any renewable member carried on an existing multi-year term)
  *
  * This makes "Renewed vs Continued" a plain SearchKit group-by on the snapshot (filter to the
  * year-end month, group by category and movement) instead of a cross-period SQL view. Only year-end,

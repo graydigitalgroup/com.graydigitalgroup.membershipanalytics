@@ -211,8 +211,8 @@ return [
       'description' => E::ts('Primary address city as of the period'),
     ],
     ];
-    // Expose any dimension columns added at runtime (is_fellow and anything configured through the
-    // UI dimension manager) so SearchKit and APIv4 can select, group and filter on them too. These
+    // Expose any dimension columns added at runtime (a custom contact flag, or anything configured
+    // through the UI dimension manager) so SearchKit and APIv4 can select, group and filter on them too. These
     // are not in the static list above because they are added by MembershipSnapshot.syncColumns.
     foreach (CRM_Membershipanalytics_Config::snapshotDimensionFields(array_keys($fields)) as $name => $def) {
       $fields[$name] = $def;
