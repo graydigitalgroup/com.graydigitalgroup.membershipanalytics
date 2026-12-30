@@ -100,7 +100,7 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     // is nullable for exactly this reason, and a dangling value would abort the whole insert.
     $dao = \CRM_Core_DAO::executeQuery(
       'SELECT ml.membership_id AS mid, c.id AS cid, ml.status_id AS sid,
-              ml.membership_type_id AS tid, ml.modified_date AS md
+              ml.membership_type_id AS tid, ml.end_date AS ed, ml.modified_date AS md
        FROM civicrm_membership_log ml
        LEFT JOIN civicrm_membership m ON m.id = ml.membership_id
        LEFT JOIN civicrm_contact c ON c.id = m.contact_id
@@ -115,12 +115,14 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     $prevMid = NULL;
     $prevSid = NULL;
     $prevTid = NULL;
+    $prevEd = NULL;
 
     while ($dao->fetch()) {
       $mid = (int) $dao->mid;
       $cid = $dao->cid !== NULL ? (string) (int) $dao->cid : 'NULL';
       $sid = (int) $dao->sid;
       $tid = (int) $dao->tid;
+      $ed = $dao->ed;
       $md = $dao->md;
 
       // One event per meaningful change, classified by the shared rule so a backfilled event and a
@@ -137,7 +139,9 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
         $isFirst ? NULL : $prevTid,
         $sid,
         $tid,
-        $classification
+        $classification,
+        $isFirst ? NULL : $prevEd,
+        $ed
       );
       $events = [];
       if ($classified !== NULL) {
@@ -171,6 +175,7 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
       $prevMid = $mid;
       $prevSid = $sid;
       $prevTid = $tid;
+      $prevEd = $ed;
 
       if (count($buffer) >= $this->batchSize) {
         $this->flush($buffer);

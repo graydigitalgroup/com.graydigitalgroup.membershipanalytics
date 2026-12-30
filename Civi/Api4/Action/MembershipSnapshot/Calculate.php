@@ -137,6 +137,11 @@ class Calculate extends \Civi\Api4\Generic\AbstractAction {
         \Civi\Api4\MembershipSnapshot::stampDimensions(FALSE)
           ->setFiscalYear($fyYear)
           ->execute();
+        // Year-end retention (new/renewed/continued) compares each member to the prior year-end, so
+        // it stamps after state is built; the prior year it needs is present when years build in order.
+        \Civi\Api4\MembershipSnapshot::stampMovement(FALSE)
+          ->setFiscalYear($fyYear)
+          ->execute();
       }
     }
 

@@ -27,8 +27,10 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
    * @param int $newStatusId
    * @param int $newTypeId
    * @param array $classification status_id => bucket, from Config::getStatusClassification().
+   * @param string|null $prevEndDate The log row's prior end_date (for renewed/continued detection).
+   * @param string|null $newEndDate The log row's new end_date.
    */
-  public static function classifyTransition(?int $prevStatusId, ?int $prevTypeId, int $newStatusId, int $newTypeId, array $classification): ?array {
+  public static function classifyTransition(?int $prevStatusId, ?int $prevTypeId, int $newStatusId, int $newTypeId, array $classification, ?string $prevEndDate = NULL, ?string $newEndDate = NULL): ?array {
     if ($prevStatusId === NULL) {
       return ['joined', NULL, $newStatusId, NULL, $newTypeId];
     }
@@ -56,7 +58,30 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
       }
       return [$et, $prevStatusId, $newStatusId, NULL, NULL];
     }
+    // Same status and type. A term extension while remaining a counting member is a renewal: the
+    // membership paid forward for another term (end_date advanced). Only counts for a counting status
+    // so an end_date shift on a lapsed/pending row is not mistaken for one. No-end types (Honorary,
+    // Emeritus) have a NULL end_date and so never renew — they "continue", which is a year-end stock
+    // state, not a log transition, and is derived elsewhere rather than captured here.
+    $prevEnd = self::normalizeEndDate($prevEndDate);
+    $newEnd = self::normalizeEndDate($newEndDate);
+    if ($prevEnd !== NULL && $newEnd !== NULL && $newEnd > $prevEnd) {
+      $newBucket = $classification[$newStatusId] ?? 'lapsed';
+      if (isset(self::countingBuckets()[$newBucket])) {
+        return ['renewed', $prevStatusId, $newStatusId, NULL, NULL];
+      }
+    }
     return NULL;
+  }
+
+  /**
+   * Reduce a log end_date to a comparable YYYY-MM-DD, or NULL for an absent / zero date (a no-end term).
+   */
+  protected static function normalizeEndDate(?string $endDate): ?string {
+    if ($endDate === NULL || $endDate === '' || strpos($endDate, '0000') === 0) {
+      return NULL;
+    }
+    return substr($endDate, 0, 10);
   }
 
   /**
@@ -79,7 +104,7 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
     // Take c.id (not m.contact_id) so a hard-deleted contact yields NULL rather than a dangling id that
     // would fail the event's contact_id FK; the column is nullable for this reason.
     $dao = \CRM_Core_DAO::executeQuery(
-      'SELECT ml.status_id AS sid, ml.membership_type_id AS tid, ml.modified_date AS md, c.id AS cid
+      'SELECT ml.status_id AS sid, ml.membership_type_id AS tid, ml.end_date AS ed, ml.modified_date AS md, c.id AS cid
        FROM civicrm_membership_log ml
        LEFT JOIN civicrm_membership m ON m.id = ml.membership_id
        LEFT JOIN civicrm_contact c ON c.id = m.contact_id
@@ -92,6 +117,7 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
       $rows[] = [
         'sid' => (int) $dao->sid,
         'tid' => (int) $dao->tid,
+        'ed' => $dao->ed,
         'md' => $dao->md,
         'cid' => $dao->cid,
       ];
@@ -108,7 +134,9 @@ final class CRM_Membershipanalytics_BAO_MembershipEvent extends CRM_Membershipan
       $prev['tid'] ?? NULL,
       $new['sid'],
       $new['tid'],
-      $classification
+      $classification,
+      $prev['ed'] ?? NULL,
+      $new['ed']
     );
     if ($event === NULL) {
       return;
