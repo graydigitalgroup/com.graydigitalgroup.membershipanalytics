@@ -2,14 +2,16 @@
 
 use CRM_Membershipanalytics_ExtensionUtil as E;
 
-// MembershipTrend, rebuilt in SearchKit on the generic MembershipRollup view instead of a dedicated
+// MembershipTrend, rebuilt in SearchKit on the generic MembershipRollup table instead of a dedicated
 // per-report SQL view. The rollup is the pre-aggregated per-period count; this saved search self-joins
 // it to the prior month and the prior year (one-to-one on the shifted period_end) and derives the MoM
 // and YoY percentages with PCT_CHANGE. Same grain and figures as the civicrm_view_membership_trend
 // view, but the comparison logic lives here where staff can clone or re-filter it.
 //
-// period_end is always a month-end, so DATE_SUB by one month/year lands on the prior month-end without
-// needing LAST_DAY (which Api4 does not expose as a SQL function).
+// The prior-month / prior-year joins align on month-end with LAST_DAY(DATE_SUB(period_end, ...)):
+// DATE_SUB alone keeps the same day number, which is not the prior month-end when the prior month has
+// more days (e.g. Jun 30 - 1 month = May 30, not May 31), so LAST_DAY corrects it — matching how the
+// MembershipTrend view aligns its self-joins.
 
 return [
   [
@@ -43,14 +45,14 @@ return [
               'LEFT',
               ['pm.membership_type_id', '=', 'membership_type_id'],
               ['pm.status_bucket', '=', 'status_bucket'],
-              ['pm.period_end', '=', 'DATE_SUB(period_end, INTERVAL 1 MONTH)'],
+              ['pm.period_end', '=', 'LAST_DAY(DATE_SUB(period_end, INTERVAL 1 MONTH))'],
             ],
             [
               'MembershipRollup AS py',
               'LEFT',
               ['py.membership_type_id', '=', 'membership_type_id'],
               ['py.status_bucket', '=', 'status_bucket'],
-              ['py.period_end', '=', 'DATE_SUB(period_end, INTERVAL 1 YEAR)'],
+              ['py.period_end', '=', 'LAST_DAY(DATE_SUB(period_end, INTERVAL 1 YEAR))'],
             ],
           ],
           'orderBy' => ['period_end' => 'DESC', 'membership_type_id:label' => 'ASC', 'status_bucket:label' => 'ASC'],
