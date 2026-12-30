@@ -24,8 +24,8 @@ use CRM_Membershipanalytics_Config as Config;
  * at report time from the from/to status counting boundary, so it stays correct when the
  * counting-status configuration changes.
  *
- * Go-forward, reinstated/reactivated come from OrderCompletedSubscriber (CNS layer)
- * with the payment linked; this backfill approximates them from the log transition.
+ * Go-forward, reinstated/reactivated are captured live by a site-level subscriber on completed
+ * orders with the payment linked; this backfill approximates them from the log transition.
  *
  * Safe to re-run: bounded by fromDate/toDate; with $replace it clears the range first.
  */
@@ -100,7 +100,7 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     // is nullable for exactly this reason, and a dangling value would abort the whole insert.
     $dao = \CRM_Core_DAO::executeQuery(
       'SELECT ml.membership_id AS mid, c.id AS cid, ml.status_id AS sid,
-              ml.membership_type_id AS tid, ml.modified_date AS md
+              ml.membership_type_id AS tid, ml.end_date AS ed, ml.modified_date AS md
        FROM civicrm_membership_log ml
        LEFT JOIN civicrm_membership m ON m.id = ml.membership_id
        LEFT JOIN civicrm_contact c ON c.id = m.contact_id
@@ -115,12 +115,14 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
     $prevMid = NULL;
     $prevSid = NULL;
     $prevTid = NULL;
+    $prevEd = NULL;
 
     while ($dao->fetch()) {
       $mid = (int) $dao->mid;
       $cid = $dao->cid !== NULL ? (string) (int) $dao->cid : 'NULL';
       $sid = (int) $dao->sid;
       $tid = (int) $dao->tid;
+      $ed = $dao->ed;
       $md = $dao->md;
 
       // One event per meaningful change, classified by the shared rule so a backfilled event and a
@@ -128,8 +130,8 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
       // entry at that row, NOT the join_date: the snapshot is built from the log, so a membership
       // first appears (and first counts) at its first log row and the entry event has to land in the
       // same period or the reconciliation identity breaks. join_date disagrees in two ways that caused
-      // exactly that — it is reset to the conversion date when a Medical Student membership becomes
-      // Junior (a second, later "join" for an already-counted member), and it predates the log for
+      // exactly that — it is reset to the conversion date when a membership converts from one type to
+      // another (a second, later "join" for an already-counted member), and it predates the log for
       // members who joined before logging began.
       $isFirst = ($mid !== $prevMid);
       $classified = \CRM_Membershipanalytics_BAO_MembershipEvent::classifyTransition(
@@ -137,7 +139,9 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
         $isFirst ? NULL : $prevTid,
         $sid,
         $tid,
-        $classification
+        $classification,
+        $isFirst ? NULL : $prevEd,
+        $ed
       );
       $events = [];
       if ($classified !== NULL) {
@@ -171,6 +175,7 @@ class Backfill extends \Civi\Api4\Generic\AbstractAction {
       $prevMid = $mid;
       $prevSid = $sid;
       $prevTid = $tid;
+      $prevEd = $ed;
 
       if (count($buffer) >= $this->batchSize) {
         $this->flush($buffer);

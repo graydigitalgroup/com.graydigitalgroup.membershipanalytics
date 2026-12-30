@@ -12,8 +12,8 @@ namespace Civi\Api4;
  *    configurable (see below); by default every type is.
  *  - continued: counted at both year-ends in the same category with either no term extension, or an
  *    extension in a type that is not renewal-eligible. For such a type an advancing end_date is a
- *    continuation, not a renewal — e.g. a free type whose term was extended administratively (a CNS
- *    Junior training extension) rather than paid for.
+ *    continuation, not a renewal — e.g. a free type whose term was extended administratively rather
+ *    than paid for.
  *  - added: everyone else counted this year-end (first-time joins, reactivations, reinstatements
  *    and transfers into the category) = total − renewed − continued.
  *
@@ -106,7 +106,7 @@ class MembershipRenewal extends Generic\SqlView {
    */
   private static function aggCte(): string {
     // Which types count as renewed when their term is extended. Default is every type; a site can
-    // narrow it (e.g. CNS limits it to paid types) via the renewalEligibility event or setting.
+    // narrow it (e.g. to paid types only) via the renewalEligibility event or setting.
     $renewable = \CRM_Membershipanalytics_Config::renewableTypeSqlPredicate('membership_type_id');
     return "last_period AS (
         SELECT fiscal_year, MAX(period_end) AS pe

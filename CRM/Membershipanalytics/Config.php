@@ -133,9 +133,9 @@ class CRM_Membershipanalytics_Config {
    * column, that column's SQL type, the JOIN that exposes the source row as alias `src`, and
    * the SQL expression that reads the value. This is the built-in map for the core demographic
    * dimensions. A site adds its own — any contact-related table, including a custom-field table
-   * — by listening to the dimensionColumnMap event; that is how non-core dimensions such as
-   * CNS's is_fellow plug into the same column-sync and stamping engine without this extension
-   * knowing anything about them. The join is raw SQL against the snapshot alias `s`, so it is
+   * — by listening to the dimensionColumnMap event; that is how a non-core dimension such as
+   * a custom contact flag plugs into the same column-sync and stamping engine without this extension
+   * knowing anything about it. The join is raw SQL against the snapshot alias `s`, so it is
    * defined in code (an event listener), never from user input.
    *
    * @return array<string, array{column: string, sql_type: string, join: string, expr: string}>
@@ -291,8 +291,8 @@ class CRM_Membershipanalytics_Config {
    *
    * An entity's static getFields() lists the fixed columns; this reads the live table and returns a
    * field definition for every other column (the dimensions added at runtime by
-   * MembershipSnapshot.syncColumns or stamped onto the reconciliation fact, e.g. is_fellow or
-   * anything configured in the UI dimension manager), so SearchKit and APIv4 can select, group and
+   * MembershipSnapshot.syncColumns or stamped onto the reconciliation fact, e.g. a custom contact
+   * flag or anything configured in the UI dimension manager), so SearchKit and APIv4 can select, group and
    * filter on them. For the core dimensions (gender, country, state/province) it returns the proper
    * pseudoconstant/FK definition so they render as labels rather than raw ids; other columns get a
    * generic definition from the SQL type. Raw SQL on information_schema, not APIv4, because this runs
@@ -443,8 +443,8 @@ class CRM_Membershipanalytics_Config {
    * | 'other'. Defaults derive from the lifecycle bucket (dropped → reactivated/dropped, archived
    * → reinstated/archived, everything else → new/other). The reason is deliberately separate from
    * the bucket, because two lapsed statuses can re-enter for different reasons: a site refines
-   * individual statuses by listening to the movementReason event — e.g. CNS maps In-Arrears to
-   * reactivated and Expired to reinstated without changing their lifecycle bucket.
+   * individual statuses by listening to the movementReason event — e.g. mapping one lapsed status to
+   * reactivated and another to reinstated without changing their lifecycle bucket.
    *
    * @return array{entry: array<int,string>, exit: array<int,string>}
    */
@@ -565,7 +565,7 @@ class CRM_Membershipanalytics_Config {
    *
    * Default: NULL, meaning every type is renewable (any term extension is a renewal) — the
    * client-agnostic behavior. A site where some types are extended without a paid renewal (e.g.
-   * CNS, whose free types can be extended administratively) narrows this one of two ways:
+   * free types that can be extended administratively) narrows this one of two ways:
    *   1. The civi.membershipanalytics.renewalEligibility event, which receives each type's id,
    *      name and minimum_fee so a subscriber can decide by fee, or
    *   2. The membershipanalytics_renewable_type_ids setting (an explicit type-id list, which wins).
