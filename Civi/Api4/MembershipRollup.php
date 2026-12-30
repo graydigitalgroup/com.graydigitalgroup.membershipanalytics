@@ -3,22 +3,24 @@
 namespace Civi\Api4;
 
 /**
- * Membership Rollup — a generic pre-aggregated count of members per period and type (SQL View).
+ * Membership Rollup — a generic pre-aggregated snapshot count (SQL View).
  *
- * One row per (period_end, fiscal_year, membership_type_id, counts_as_member) holding
- * members = COUNT(DISTINCT membership_id) from the monthly snapshot. It carries no comparison logic;
- * it is a small, reusable base that SearchKit builds period reports on:
- *  - year-over-year: self-join on period_end = prior.period_end + 1 year (filtered to the fiscal
- *    year-end month), then read the two `members` columns.
- *  - month-over-month: self-join on period_end = prior.period_end + 1 month.
- *  - plain rollups: group by / filter on the dimension columns.
+ * One row per (period_end, fiscal_year, calendar_year, membership_type_id, status_bucket) holding
+ *   members = COUNT(*)                     — all memberships in that period/type/bucket
+ *   counted = SUM(counts_as_member)        — the counted-as-member subset
+ * It carries no comparison logic; it is a small, reusable base that SearchKit builds period reports
+ * on by self-joining it to a shifted period:
+ *  - year-over-year: join on period_end = DATE_SUB(period_end, INTERVAL 1 YEAR)
+ *  - month-over-month: join on period_end = DATE_SUB(period_end, INTERVAL 1 MONTH)
+ *    (period_end is always a month-end, so DATE_SUB lands on the prior month-end without LAST_DAY)
+ *  - plain rollups / totals: group by and sum the dimension columns.
  *
- * Pre-aggregating here (a few hundred rows instead of the whole snapshot) is what keeps those
- * self-joins fast: the join is one-to-one on the shifted period rather than a fan-out over every
- * member row with a COUNT(DISTINCT) on top.
+ * This is the same per-period aggregate the MembershipTrend view computes internally; exposing it as a
+ * standalone view lets the prev-month / prev-year joins and the percentages live in the saved search
+ * instead of being baked into one view per report. Pre-aggregating here keeps those self-joins
+ * one-to-one on the shifted period (a few hundred rows) rather than a fan-out over every member row.
  *
- * Client-agnostic: every membership type and both counted/non-counted populations are present; a
- * report filters to the set it needs.
+ * Client-agnostic: every membership type and status bucket is present; a report filters as needed.
  *
  * @searchable secondary
  * @package Civi\Api4
@@ -61,20 +63,22 @@ class MembershipRollup extends Generic\SqlView {
 
   protected static function viewSelect(): array {
     return [
-      // Deterministic surrogate key for the (period_end, type, counts_as_member) grain. TO_DAYS keeps
-      // each period 1000 apart, so type*2 + counts (always < 1000) can never cross a period boundary.
-      ['select' => '(TO_DAYS(s.period_end) * 1000 + s.membership_type_id * 2 + s.counts_as_member)', 'name' => 'id', 'data_type' => 'Integer'],
-      ['select' => 's.period_end', 'name' => 'period_end', 'data_type' => 'Date', 'title' => ts('Period End')],
+      // Read-only view, re-queried each time, so a ROW_NUMBER over a stable ordering is enough for
+      // Api4/SearchKit row identity. Window runs after GROUP BY, over the aggregated rows.
+      ['select' => 'ROW_NUMBER() OVER (ORDER BY s.period_end, s.membership_type_id, s.status_bucket)', 'name' => 'id', 'data_type' => 'Integer'],
+      ['select' => 's.period_end', 'name' => 'period_end', 'original_field' => 'MembershipSnapshot.period_end'],
       ['select' => 's.fiscal_year', 'name' => 'fiscal_year', 'original_field' => 'MembershipSnapshot.fiscal_year'],
+      ['select' => 's.calendar_year', 'name' => 'calendar_year', 'original_field' => 'MembershipSnapshot.calendar_year'],
       ['select' => 's.membership_type_id', 'name' => 'membership_type_id', 'original_field' => 'MembershipSnapshot.membership_type_id'],
-      ['select' => 's.counts_as_member', 'name' => 'counts_as_member', 'data_type' => 'Boolean', 'title' => ts('Counts As Member')],
-      ['select' => 'COUNT(DISTINCT s.membership_id)', 'name' => 'members', 'data_type' => 'Integer', 'title' => ts('Members')],
+      ['select' => 's.status_bucket', 'name' => 'status_bucket', 'original_field' => 'MembershipSnapshot.status_bucket'],
+      ['select' => 'COUNT(*)', 'name' => 'members', 'data_type' => 'Integer', 'title' => ts('Members (all statuses)')],
+      ['select' => 'COALESCE(SUM(s.counts_as_member), 0)', 'name' => 'counted', 'data_type' => 'Integer', 'title' => ts('Counted Members')],
     ];
   }
 
   protected static function viewFrom(): string {
     return 'FROM civicrm_membership_snapshot s
-      GROUP BY s.period_end, s.fiscal_year, s.membership_type_id, s.counts_as_member';
+      GROUP BY s.period_end, s.fiscal_year, s.calendar_year, s.membership_type_id, s.status_bucket';
   }
 
 }
