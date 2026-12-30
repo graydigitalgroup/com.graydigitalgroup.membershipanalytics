@@ -224,6 +224,27 @@ final class CRM_Membershipanalytics_Upgrader extends \CRM_Extension_Upgrader_Bas
     return TRUE;
   }
 
+  /**
+   * Add the materialized per-period rollup table (MembershipRollup) and backfill it from the
+   * snapshot, so the trend / year-over-year / month-over-month reports self-join a small indexed
+   * table instead of re-aggregating the snapshot on every page query.
+   *
+   * Also drops the earlier civicrm_view_membership_rollup SQL view if present: the rollup used to be
+   * a SQL view, which MySQL 8 re-aggregates once per self-join reference; the table supersedes it.
+   */
+  public function upgrade_1303(): bool {
+    $this->ctx->log->info('Applying update 1303 - add civicrm_membership_rollup and backfill');
+    CRM_Core_DAO::executeQuery('DROP VIEW IF EXISTS civicrm_view_membership_rollup');
+    if (!E::schema()->tableExists('civicrm_membership_rollup')) {
+      E::schema()->createEntityTable('schema/MembershipRollup.entityType.php');
+    }
+    // Backfill now if the snapshot is populated; otherwise the refresh pipeline fills it on first run.
+    if (CRM_Core_DAO::singleValueQuery('SELECT 1 FROM civicrm_membership_snapshot LIMIT 1')) {
+      \Civi\Api4\MembershipRollup::rebuild(FALSE)->execute();
+    }
+    return TRUE;
+  }
+
   // public function upgrade_4203(): bool {
   //   $this->ctx->log->info('Planning update 4203'); // PEAR Log interface
 
